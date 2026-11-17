@@ -121,6 +121,9 @@ def sample_osrct_biased_dataset(
         w = np.ones(len(biasing_covariates_B), dtype=float) / np.sqrt(len(biasing_covariates_B))
     else:
         w = np.array([weights.get(col, 1.0) for col in biasing_covariates_B], dtype=float)
+        norm = np.linalg.norm(w)
+        if norm > 0:
+            w = w / norm
 
     linear_score = bias_strength * (Z_B @ w)
     prob_select_if_treated = expit(linear_score)

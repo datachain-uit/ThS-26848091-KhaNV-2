@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
+import numpy as np
 import pandas as pd
 
 
@@ -82,7 +83,12 @@ def prepare_hillstrom_three_tier(
     existing_cats = [c for c in cat_cols if c in sub.columns]
     sub_encoded = pd.get_dummies(sub, columns=existing_cats, drop_first=True, dtype=float)
 
-    base_pre = ["recency", "history", "mens", "womens", "newbie"]
+    # Apply log1p once at data preparation so OSRCT and all strategies share the same scale (Q12)
+    if "history" in sub_encoded.columns:
+        sub_encoded["log_history"] = np.log1p(np.maximum(sub_encoded["history"].to_numpy(dtype=float), 0.0))
+
+    history_col = "log_history" if "log_history" in sub_encoded.columns else "history"
+    base_pre = ["recency", history_col, "mens", "womens", "newbie"]
     dummy_pre = [
         c
         for c in sub_encoded.columns
@@ -90,7 +96,7 @@ def prepare_hillstrom_three_tier(
     ]
     pre_treatment_cols = [c for c in base_pre if c in sub_encoded.columns] + dummy_pre
     post_treatment_cols = ["visit"] if "visit" in sub_encoded.columns else []
-    biasing_B = [c for c in ["recency", "history", "mens", "womens"] if c in sub_encoded.columns]
+    biasing_B = [c for c in ["recency", history_col, "mens", "womens"] if c in sub_encoded.columns]
 
     return ThreeTierDataset(
         name=f"Hillstrom ({treatment_arm} vs {control_arm})",

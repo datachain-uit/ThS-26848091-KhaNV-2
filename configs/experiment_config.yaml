@@ -33,7 +33,7 @@ datasets:
       tier4_post_treatment: ["visit"]
       # Tầng 5: Kết cục (Outcome)
       tier5_outcome: ["conversion", "spend"]
-    osrct_biasing_covariates: ["recency", "history", "mens", "womens"]  # Tập B (Oracle S6)
+    osrct_biasing_covariates: ["recency", "log_history", "mens", "womens"]  # Tập B (Oracle S6; log_history tạo 1 lần ở bước chuẩn bị)
 
   x5_retailhero:
     role: "core_mvp"
@@ -71,9 +71,21 @@ datasets:
 # 2. Cấu hình Thiết kế OSRCT (Observational Sampling from Randomized Controlled Trials - Gentzel et al., 2021)
 osrct:
   holdout_rct_test_ratio: 0.30   # Giữ lại 30% RCT gốc làm tập test độc lập đánh giá CATE (Qini/AUUC)
-  bias_strengths: [0.5, 1.0, 2.0] # 3 mức cường độ thiên lệch (Thấp, Trung bình, Cao)
-  num_iterations: 50              # Tối thiểu 50 lần lặp lấy mẫu OSRCT cho mỗi cấu hình
+  n_splits: 20                   # K phép chia pool/holdout cho thí nghiệm chính
+  split_base_seed: 1000
+  bias_strengths: [0.5, 1.0, 2.0] # Lưới cường độ thiên lệch định trước
+  num_iterations: 50             # R; cập nhật theo thí nghiệm thử công suất
+  pilot_n_splits: 10             # K cho thí nghiệm thử công suất (Tuần 6)
+  pilot_num_iterations: 20       # R cho thí nghiệm thử công suất (Tuần 6)
   base_seed: 2026
+  propensity_clip: [0.02, 0.98]
+  sensitivity_clip_beta2: [0.01, 0.99]
+  weights:                       # Dấu theo chiều kết cục; code chuẩn hóa ||w|| = 1
+    hillstrom:
+      recency: -1.0
+      log_history: 1.0
+      mens: 0.5
+      womens: 0.5
 
 # 3. Các Chiến lược Chọn tập điều chỉnh S0 - S6 (Mục 5.2d Review-2026-10-30)
 adjustment_strategies:
