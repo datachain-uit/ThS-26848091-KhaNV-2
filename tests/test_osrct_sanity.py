@@ -14,10 +14,21 @@ from src.adjustment.strategies import (
     outcome_adaptive_lasso_selection,
 )
 from src.data.datasets import ThreeTierDataset, prepare_x5_three_tier
-from src.data.osrct import sample_osrct_biased_dataset, split_rct_and_compute_ground_truth
+from src.data.osrct import (
+    balance_rct_arms_50_50,
+    sample_osrct_biased_dataset,
+    split_rct_and_compute_ground_truth,
+)
 from src.discovery.tiered_discovery import build_hillstrom_expert_dag
 from src.estimation.estimators import estimate_ate_aipw
-from src.evaluation.metrics import run_placebo_sanity_check
+from src.evaluation.metrics import (
+    compare_strategies_split_level,
+    compute_auuc,
+    compute_qini,
+    compute_smd_table,
+    run_placebo_sanity_check,
+    summarize_morris,
+)
 
 
 def test_optimal_adjustment_set():
@@ -35,31 +46,87 @@ def test_optimal_adjustment_set():
     assert optimal_adjustment_set(g3, "T", "Y") == ["C", "W"]
 
 
-def test_outcome_adaptive_lasso_excludes_instruments_and_keeps_precision():
-    """Verify OAL (Shortreed & Ertefaie, 2017) retains confounders C and precision variables P
-    while dropping pure instruments I.
+def test_optimal_adjustment_set_100_random_dags():
+    """Verify O-set on >= 100 random DAGs: valid backdoor set (d-separates T and Y in G_underline_T),
+    contains no forbidden nodes, and matches independent causal-path characterization.
     """
-    rng = np.random.default_rng(123)
-    n = 2000
-    C = rng.normal(0, 1, size=n)  # Confounder: affects T and Y
-    P = rng.normal(0, 1, size=n)  # Precision variable: affects Y only
-    I = rng.normal(0, 1, size=n)  # Pure instrument: affects T only
+    rng = np.random.default_rng(2026)
+    n_dags_checked = 0
+    for trial in range(300):
+        if n_dags_checked >= 120:
+            break
+        num_nodes = int(rng.integers(5, 11))
+        nodes = [f"V{i}" for i in range(num_nodes)]
+        dag = nx.DiGraph()
+        dag.add_nodes_from(nodes)
+        for i in range(num_nodes):
+            for j in range(i + 1, num_nodes):
+                if rng.random() < 0.35:
+                    dag.add_edge(nodes[i], nodes[j])
+        t_idx = int(rng.integers(0, num_nodes - 1))
+        y_idx = int(rng.integers(t_idx + 1, num_nodes))
+        x_node, y_node = nodes[t_idx], nodes[y_idx]
+        if y_node not in nx.descendants(dag, x_node):
+            continue
 
-    logit_t = 0.8 * C + 1.0 * I
-    t = rng.binomial(1, 1.0 / (1.0 + np.exp(-logit_t)), size=n)
-    y = 1.0 * t + 1.2 * C + 1.2 * P + rng.normal(0, 0.5, size=n)
+        o_set = optimal_adjustment_set(dag, x_node, y_node)
+        o_set_s = set(o_set)
 
-    df = pd.DataFrame({"C": C, "P": P, "I": I, "treatment": t, "outcome": y})
-    selected = outcome_adaptive_lasso_selection(
-        df,
-        treatment_col="treatment",
-        outcome_col="outcome",
-        candidate_cols=["C", "P", "I"],
-        gamma=2.5,
-        seed=42,
-    )
-    assert "C" in selected
-    assert "I" not in selected
+        # Independent check: O must contain no descendants of causal nodes (forbidden set)
+        causal_paths = list(nx.all_simple_paths(dag, x_node, y_node))
+        cn = set().union(*(set(p[1:]) for p in causal_paths))
+        forb = {x_node}
+        for c in cn:
+            forb |= nx.descendants(dag, c) | {c}
+        assert o_set_s.isdisjoint(forb), f"Trial {trial}: O-set intersects forbidden set"
+
+        # Independent check: O must d-separate X and Y in G_{\underline{X}} (backdoor criterion)
+        g_mutilated = dag.copy()
+        g_mutilated.remove_edges_from(list(dag.out_edges(x_node)))
+        assert nx.is_d_separator(g_mutilated, {x_node}, {y_node}, o_set_s), (
+            f"Trial {trial}: O-set {o_set} fails backdoor d-separation"
+        )
+        n_dags_checked += 1
+
+    assert n_dags_checked >= 100
+
+
+def test_outcome_adaptive_lasso_frequency_50_runs():
+    """Verify OAL (Shortreed & Ertefaie, 2017) across 50 simulated datasets (M10 / Section 5.5):
+    Confounder C >= 95%, Precision P >= 70%, Pure Instrument I <= 10%.
+    """
+    n_runs = 50
+    c_kept = 0
+    p_kept = 0
+    i_kept = 0
+
+    for run_idx in range(n_runs):
+        rng = np.random.default_rng(123 + run_idx)
+        n = 2000
+        C = rng.normal(0, 1, size=n)
+        P = rng.normal(0, 1, size=n)
+        I = rng.normal(0, 1, size=n)
+
+        logit_t = 0.8 * C + 1.0 * I
+        t = rng.binomial(1, 1.0 / (1.0 + np.exp(-logit_t)), size=n)
+        y = 1.0 * t + 1.2 * C + 1.2 * P + rng.normal(0, 0.5, size=n)
+
+        df = pd.DataFrame({"C": C, "P": P, "I": I, "treatment": t, "outcome": y})
+        selected = outcome_adaptive_lasso_selection(
+            df,
+            treatment_col="treatment",
+            outcome_col="outcome",
+            candidate_cols=["C", "P", "I"],
+            gamma=2.0,
+            seed=42 + run_idx,
+        )
+        c_kept += int("C" in selected)
+        p_kept += int("P" in selected)
+        i_kept += int("I" in selected)
+
+    assert c_kept / n_runs >= 0.95, f"C rate {c_kept/n_runs:.2f} < 0.95"
+    assert p_kept / n_runs >= 0.70, f"P rate {p_kept/n_runs:.2f} < 0.70"
+    assert i_kept / n_runs <= 0.10, f"I rate {i_kept/n_runs:.2f} > 0.10"
 
 
 def _make_synthetic_hillstrom_rct(n: int = 4000, seed: int = 42) -> pd.DataFrame:
@@ -184,4 +251,95 @@ def test_prepare_x5_three_tier_schema_and_anti_leakage():
     leakage_bad = ds.validate_no_leakage(bad_selection)
     assert leakage_bad["num_post_treatment_included"] == 1
     assert leakage_bad["inclusion_error_rate"] == 1.0
+
+
+def test_balance_rct_arms_50_50_preserves_covariates():
+    """Verify downsampling imbalanced RCT (80/20) to 50/50 preserves covariate balance."""
+    rng = np.random.default_rng(999)
+    n = 4000
+    df = pd.DataFrame(
+        {
+            "x1": rng.normal(0, 1, size=n),
+            "x2": rng.exponential(2.0, size=n),
+            "treatment": rng.binomial(1, 0.80, size=n),
+        }
+    )
+    bal = balance_rct_arms_50_50(df, "treatment", seed=42)
+    assert bal["treatment"].mean() == 0.5
+    smd = compute_smd_table(bal, "treatment", ["x1", "x2"])
+    assert smd["abs_smd"].max() < 0.08
+
+
+def test_morris_summary_and_split_level_wilcoxon():
+    """Verify Morris et al. (2019) split-level aggregation, S6 unbiasedness across beta grid,
+    and K=4 minimum one-sided Wilcoxon p-value = 0.0625.
+    """
+    rng = np.random.default_rng(42)
+    n = 20000
+    recency = rng.uniform(1, 12, size=n)
+    history = rng.exponential(scale=100.0, size=n)
+    log_history = np.log1p(history)
+    treatment = rng.binomial(1, 0.5, size=n)
+    y = 0.10 + 0.08 * treatment - 0.02 * recency + 0.03 * log_history + rng.normal(0, 0.02, size=n)
+    df = pd.DataFrame(
+        {"recency": recency, "log_history": log_history, "treatment": treatment, "conversion": y}
+    )
+    B = ["recency", "log_history"]
+    w = {"recency": -1.0, "log_history": 1.0}
+
+    rows = []
+    for k in range(8):
+        sp = split_rct_and_compute_ground_truth(df, "treatment", "conversion", seed=1000 + k)
+        for b_idx, beta in enumerate([0.5, 1.0, 2.0]):
+            for r in range(10):
+                seed = 2026 + 10000 * k + 100 * b_idx + r
+                obs, diag = sample_osrct_biased_dataset(
+                    sp.rct_pool_df, "treatment", B, bias_strength=beta, weights=w, log_transform_cols=[], seed=seed
+                )
+                res_s6 = estimate_ate_aipw(obs, "treatment", "conversion", B, seed=seed)
+                res_s0 = estimate_ate_aipw(obs, "treatment", "conversion", [], seed=seed)
+                for strat, res in [("S6", res_s6), ("S0", res_s0)]:
+                    rows.append(
+                        dict(
+                            split=k,
+                            beta=beta,
+                            rep=r,
+                            strategy=strat,
+                            est=res.ate,
+                            se=res.se,
+                            lo=res.ci_lower,
+                            hi=res.ci_upper,
+                            ate_gt=sp.rct_ground_truth_ate,
+                            n_obs=len(obs),
+                            extreme_share=diag["extreme_propensity_share"],
+                            clip_share=res.clip_share,
+                        )
+                    )
+    raw = pd.DataFrame(rows)
+    summary = summarize_morris(raw)
+    s6_rows = summary[summary["strategy"] == "S6"]
+    assert (s6_rows["bias"].abs() <= 2.0 * s6_rows["mcse_bias"]).all()
+
+    diff_mean, p_val = compare_strategies_split_level(raw, "S6", "S0", beta=1.0, loss="abs")
+    assert diff_mean < 0.0
+    assert p_val < 0.05
+
+    # Check K=4 minimum one-sided Wilcoxon p-value = 1/16 = 0.0625
+    raw_k4 = raw[raw["split"] < 4]
+    _, p_k4 = compare_strategies_split_level(raw_k4, "S6", "S0", beta=1.0, loss="abs")
+    assert np.isclose(p_k4, 0.0625)
+
+
+def test_auuc_and_qini_no_fallback():
+    """Verify compute_auuc and compute_qini via scikit-uplift without silent fallback."""
+    rng = np.random.default_rng(7)
+    n = 500
+    t = rng.binomial(1, 0.5, size=n)
+    uplift = rng.normal(0, 1, size=n)
+    p = np.clip(0.2 + 0.1 * t * (uplift > 0), 0.01, 0.99)
+    y = rng.binomial(1, p, size=n)
+    auuc = compute_auuc(y, t, uplift)
+    qini = compute_qini(y, t, uplift)
+    assert isinstance(auuc, float) and np.isfinite(auuc)
+    assert isinstance(qini, float) and np.isfinite(qini)
 
