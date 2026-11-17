@@ -13,11 +13,13 @@ Implements Section 5.2 of Review-2026-11-07:
 """
 
 from typing import Dict, List, Optional, Set
+import warnings
 import networkx as nx
 import numpy as np
 import pandas as pd
 from scipy.special import expit
-from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from src.data.datasets import ThreeTierDataset
 
@@ -109,9 +111,9 @@ def outcome_adaptive_lasso_selection(
     stds = np.where(stds < 1e-8, 1.0, stds)
     X_std = (X_raw - means) / stds
 
-    # Step 1: Outcome regression Y ~ T + X_std
+    # Step 1: Outcome regression Y ~ T + X_std via OLS (Shortreed & Ertefaie, 2017)
     design_yx = np.column_stack([t, X_std])
-    outcome_reg = Ridge(alpha=1e-2, random_state=seed).fit(design_yx, y)
+    outcome_reg = LinearRegression().fit(design_yx, y)
     beta_hat = outcome_reg.coef_[1:]  # coefficients for X_std
     beta_abs = np.maximum(np.abs(beta_hat), 1e-6)
     # Normalize adaptive weights by max(|beta_hat|) so penalty stays invariant to outcome scale
@@ -121,22 +123,31 @@ def outcome_adaptive_lasso_selection(
     scale_factors = np.maximum(beta_rel ** gamma, 1e-6)
     X_tilde = X_std * scale_factors
 
+    n = len(t)
     if c_grid is None:
-        c_grid = [0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0]
+        # Scale C = 1 / (n * lambda_avg) with sample size n since sklearn sums log-likelihood
+        lam_grid = [0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05]
+        c_grid = [1.0 / (n * lam) for lam in lam_grid]
 
     best_wamd = float("inf")
     best_selected: List[str] = []
 
-    # Step 3: Grid search over C = 1/lambda minimizing wAMD
+    # Step 3: Grid search over C = 1/(n * lambda) minimizing wAMD
     for c_val in c_grid:
         clf = LogisticRegression(
             l1_ratio=1.0,
             C=c_val,
             solver="saga",
-            max_iter=2000,
+            max_iter=5000,
+            tol=1e-3,
             random_state=seed,
         )
-        clf.fit(X_tilde, t.astype(int))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ConvergenceWarning)
+            clf.fit(X_tilde, t.astype(int))
+            for w in caught:
+                if issubclass(w.category, ConvergenceWarning):
+                    warnings.warn(f"OAL saga ConvergenceWarning at C={c_val:.4g}: {w.message}", RuntimeWarning)
         alpha_tilde = clf.coef_.ravel()
         alpha_orig = alpha_tilde * scale_factors
         selected_mask = np.abs(alpha_orig) > 1e-4

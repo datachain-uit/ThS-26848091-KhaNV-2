@@ -213,31 +213,7 @@ def main():
     )
     print("\n=== CELL 5 OUTPUT ===")
     print(cell4_out)
-
-    # 5. Update notebooks/00_hillstrom_eda_and_rct_ate.ipynb with executed outputs
-    nb_path = ROOT_DIR / "notebooks" / "00_hillstrom_eda_and_rct_ate.ipynb"
-    nb = json.loads(nb_path.read_text(encoding="utf-8"))
-
-    def make_stream_output(text: str) -> list[dict]:
-        return [{"name": "stdout", "output_type": "stream", "text": [line + "\n" for line in text.splitlines()]}]
-
-    nb["cells"][1]["execution_count"] = 1
-    nb["cells"][1]["outputs"] = make_stream_output("Loaded configuration successfully for student: Nguyễn Viết Kha")
-
-    nb["cells"][2]["execution_count"] = 2
-    nb["cells"][2]["outputs"] = make_stream_output(cell1_out)
-
-    nb["cells"][3]["execution_count"] = 3
-    nb["cells"][3]["outputs"] = make_stream_output(cell2_out)
-
-    nb["cells"][4]["execution_count"] = 4
-    nb["cells"][4]["outputs"] = make_stream_output(cell3_out)
-
-    nb["cells"][5]["execution_count"] = 5
-    nb["cells"][5]["outputs"] = make_stream_output(cell4_out)
-
-    nb_path.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"\n[OK] Saved executed notebook with outputs to {nb_path.relative_to(ROOT_DIR)}")
+    print("\n[OK] Tables saved to results/tables/ (notebooks must be executed via nbconvert/papermill).")
 
 
 if __name__ == "__main__":

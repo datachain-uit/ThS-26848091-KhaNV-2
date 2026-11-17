@@ -6,12 +6,97 @@ Implements Section 5.2b, 5.2e & 5.3 of Review-2026-11-07:
 - Statistical Hypothesis Testing: One-sided / two-sided Paired Wilcoxon signed-rank test + Holm step-down adjustment
 """
 
-from typing import Dict, List, Literal
+from typing import Dict, List, Literal, Optional, Tuple
 import numpy as np
 import pandas as pd
 from scipy.stats import wilcoxon
 
 from src.estimation.estimators import ATEResult, estimate_ate_aipw
+
+
+def compute_smd_table(df: pd.DataFrame, treatment_col: str, feature_cols: List[str]) -> pd.DataFrame:
+    """Compute Standardized Mean Difference (SMD) between treated and control arms."""
+    rows = []
+    t_mask = df[treatment_col] == 1
+    c_mask = df[treatment_col] == 0
+    for col in feature_cols:
+        x1 = df.loc[t_mask, col].to_numpy(dtype=float)
+        x0 = df.loc[c_mask, col].to_numpy(dtype=float)
+        m1, m0 = np.mean(x1), np.mean(x0)
+        v1, v0 = np.var(x1, ddof=1), np.var(x0, ddof=1)
+        pooled_sd = np.sqrt(0.5 * (v1 + v0))
+        smd = (m1 - m0) / pooled_sd if pooled_sd > 0 else 0.0
+        rows.append(
+            {
+                "feature": col,
+                "mean_treated": float(m1),
+                "mean_control": float(m0),
+                "smd": float(smd),
+                "abs_smd": float(abs(smd)),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def summarize_morris(
+    raw: pd.DataFrame,
+    group_cols: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """Aggregate multi-split OSRCT results following Morris, White & Crowther (2019).
+
+    Computes split-level MCSE for signed bias and 95% CI coverage (over K splits),
+    alongside empirical SE, mean model SE, SE ratio, and RMSE across all K * R runs.
+    """
+    keys = list(group_cols) if group_cols is not None else ["beta", "strategy"]
+    d = raw.assign(
+        err=raw["est"] - raw["ate_gt"],
+        cover=raw["lo"].le(raw["ate_gt"]) & raw["hi"].ge(raw["ate_gt"]),
+    )
+    per = (
+        d.groupby(keys + ["split"], observed=True)
+        .agg(bias=("err", "mean"), cover=("cover", "mean"))
+        .reset_index()
+    )
+    k_splits = per["split"].nunique()
+    out = per.groupby(keys, observed=True).agg(
+        bias=("bias", "mean"),
+        mcse_bias=("bias", lambda x: float(x.std(ddof=1) / np.sqrt(k_splits)) if k_splits > 1 else 0.0),
+        coverage=("cover", "mean"),
+        mcse_cov=("cover", lambda x: float(x.std(ddof=1) / np.sqrt(k_splits)) if k_splits > 1 else 0.0),
+    )
+
+    tot_aggs = {
+        "emp_se": ("err", "std"),
+        "mod_se": ("se", "mean"),
+        "rmse": ("err", lambda e: float(np.sqrt(np.mean(e ** 2)))),
+    }
+    if "n_obs" in d.columns:
+        tot_aggs["mean_n_obs"] = ("n_obs", "mean")
+    if "extreme_share" in d.columns:
+        tot_aggs["mean_extreme_share"] = ("extreme_share", "mean")
+    if "clip_share" in d.columns:
+        tot_aggs["mean_clip_share"] = ("clip_share", "mean")
+
+    tot = d.groupby(keys, observed=True).agg(**tot_aggs)
+    out = out.join(tot)
+    out["se_ratio"] = out["mod_se"] / out["emp_se"]
+    out["n_splits"] = int(k_splits)
+    return out.reset_index()
+
+
+def compare_strategies_split_level(
+    raw: pd.DataFrame,
+    strategy_a: str,
+    strategy_b: str,
+    beta: float,
+    loss: Literal["abs", "sq"] = "abs",
+) -> Tuple[float, float]:
+    """One-sided paired Wilcoxon test at the split level: H1: loss(strategy_a) < loss(strategy_b)."""
+    d = raw[raw["beta"] == beta].assign(err=lambda x: x["est"] - x["ate_gt"])
+    e = d.pivot_table(index=["split", "rep"], columns="strategy", values="err")
+    loss_df = e.abs() if loss == "abs" else e ** 2
+    diff = (loss_df[strategy_a] - loss_df[strategy_b]).groupby(level="split").mean()
+    return float(diff.mean()), float(wilcoxon(diff, alternative="less").pvalue)
 
 
 def summarize_ate_iterations(
@@ -49,37 +134,13 @@ def compute_auuc(
     y_true: np.ndarray,
     t_true: np.ndarray,
     uplift_pred: np.ndarray,
-    normalize_by_random: bool = True,
 ) -> float:
-    """Compute Area Under the Uplift Curve (AUUC) on the held-out RCT test set.
-    Uses `sklift.metrics.uplift_auc_score` when available, or exact trapezoidal integration
-    subtracting the random targeting baseline area when `normalize_by_random=True`.
+    """Compute Area Under the Uplift Curve (AUUC) on the held-out RCT test set
+    using `sklift.metrics.uplift_auc_score` (no silent fallback per M11).
     """
-    try:
-        from sklift.metrics import uplift_auc_score
+    from sklift.metrics import uplift_auc_score
 
-        return float(uplift_auc_score(y_true=y_true, uplift=uplift_pred, treatment=t_true))
-    except Exception:
-        order = np.argsort(-uplift_pred)
-        y_sorted = y_true[order].astype(float)
-        t_sorted = t_true[order].astype(float)
-
-        cum_t = np.cumsum(t_sorted)
-        cum_c = np.cumsum(1.0 - t_sorted)
-        cum_y_t = np.cumsum(y_sorted * t_sorted)
-        cum_y_c = np.cumsum(y_sorted * (1.0 - t_sorted))
-
-        rate_t = np.divide(cum_y_t, cum_t, out=np.zeros_like(cum_y_t), where=cum_t > 0)
-        rate_c = np.divide(cum_y_c, cum_c, out=np.zeros_like(cum_y_c), where=cum_c > 0)
-
-        n = len(y_true)
-        fractions = np.arange(1, n + 1, dtype=float) / n
-        uplift_curve = (rate_t - rate_c) * fractions
-        raw_area = float(np.trapezoid(uplift_curve, fractions))
-        if normalize_by_random:
-            random_area = 0.5 * float(uplift_curve[-1])
-            return raw_area - random_area
-        return raw_area
+    return float(uplift_auc_score(y_true=y_true, uplift=uplift_pred, treatment=t_true))
 
 
 def compute_qini(

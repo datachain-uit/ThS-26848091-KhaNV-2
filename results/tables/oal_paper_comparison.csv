@@ -1,0 +1,6 @@
+component,original_paper_shortreed_2017,current_code,status
+Outcome model (Step 1),OLS regression Y ~ T + X,OLS (LinearRegression) on standardized X and T,Aligned with original paper
+Penalty weights (Step 2),"w_j = |beta_hat_j|^(-gamma), gamma >= 2",gamma = 2.0 unified across pipeline and tests; normalized by max(|beta_hat|),Aligned; scale-invariant normalization documented
+Lambda grid (Step 3),Grid of lambda_n scaled with sample size n (e.g. n^{-gamma/2}),C = 1 / (n * lam) with lam in [0.0002..0.05] to account for sklearn summed log-likelihood,Aligned with n-scaling
+Propensity in wAMD,Uses propensity from the penalized OAL model at each lambda,Refits unpenalized LogisticRegression on selected covariates (S5) to reduce shrinkage bias in IPTW,Documented deviation (refit reduces finite-sample bias)
+Solver & convergence,Coordinate descent (glmnet),"LogisticRegression(l1_ratio=1.0, solver='saga', max_iter=5000, tol=1e-3) with ConvergenceWarning logging",Documented; increased max_iter to avoid non-convergence

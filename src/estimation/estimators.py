@@ -16,12 +16,13 @@ from sklearn.model_selection import KFold
 
 @dataclass
 class ATEResult:
-    """Container for point estimate, standard error, and 95% confidence interval of ATE."""
+    """Container for point estimate, standard error, 95% confidence interval, and propensity clip share."""
 
     ate: float
     se: float
     ci_lower: float
     ci_upper: float
+    clip_share: float = 0.0
 
 
 def estimate_ate_aipw(
@@ -30,6 +31,7 @@ def estimate_ate_aipw(
     outcome_col: str,
     adjustment_cols: List[str],
     n_splits: int = 5,
+    propensity_clip: Tuple[float, float] = (0.02, 0.98),
     seed: int = 42,
 ) -> ATEResult:
     """Cross-fitted Doubly Robust (AIPW) ATE estimator.
@@ -49,10 +51,13 @@ def estimate_ate_aipw(
             se=se,
             ci_lower=ate - 1.96 * se,
             ci_upper=ate + 1.96 * se,
+            clip_share=0.0,
         )
 
     X = df[adjustment_cols].to_numpy(dtype=float)
     psi = np.zeros(n, dtype=float)
+    clipped = np.zeros(n, dtype=bool)
+    clip_low, clip_high = propensity_clip
     kf = KFold(n_splits=n_splits, shuffle=True, random_state=seed)
 
     for train_idx, val_idx in kf.split(X):
@@ -62,7 +67,9 @@ def estimate_ate_aipw(
         # Propensity model e(X) = P(T=1 | X)
         prop_model = LogisticRegression(max_iter=1000, random_state=seed)
         prop_model.fit(X_tr, t_tr)
-        e_hat = np.clip(prop_model.predict_proba(X_va)[:, 1], 0.02, 0.98)
+        e_raw = prop_model.predict_proba(X_va)[:, 1]
+        clipped[val_idx] = (e_raw < clip_low) | (e_raw > clip_high)
+        e_hat = np.clip(e_raw, clip_low, clip_high)
 
         # Outcome models mu_1(X), mu_0(X)
         mu1_model = Ridge(alpha=1.0, random_state=seed)
@@ -87,5 +94,6 @@ def estimate_ate_aipw(
         se=se,
         ci_lower=ate - 1.96 * se,
         ci_upper=ate + 1.96 * se,
+        clip_share=float(np.mean(clipped)),
     )
 
