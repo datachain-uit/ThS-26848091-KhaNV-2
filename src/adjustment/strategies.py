@@ -21,6 +21,12 @@ from scipy.special import expit
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from src.adjustment.cpdag_and_baselines import (
+    AdjustmentResult,
+    cpdag_optimal_adjustment_set,
+    haggstrom_covariate_selection,
+    hte_feature_selection,
+)
 from src.data.datasets import ThreeTierDataset
 
 
@@ -168,6 +174,80 @@ def outcome_adaptive_lasso_selection(
     return best_selected
 
 
+def get_adjustment_result(
+    strategy_code: str,
+    dataset: ThreeTierDataset,
+    expert_dag: Optional[nx.DiGraph] = None,
+    learned_cpdag: Optional[nx.DiGraph] = None,
+    obs_df: Optional[pd.DataFrame] = None,
+    seed: int = 42,
+) -> AdjustmentResult:
+    """Return full AdjustmentResult (including `identifiable` / `status` for S4 on CPDAGs)
+    for strategies S0-S6, including S5 variants (`S5`/`S5_OAL`, `S5_HTE_FS`, `S5_HAGGSTROM`).
+    """
+    code = strategy_code.upper()
+    avail = set(dataset.all_available_features)
+
+    if code == "S0":
+        return AdjustmentResult(True, [], "identifiable", "Unadjusted baseline S0.")
+    if code == "S1":
+        return AdjustmentResult(True, list(dataset.all_available_features), "identifiable", "All available features S1.")
+    if code == "S2":
+        return AdjustmentResult(True, list(dataset.all_pretreatment_features), "identifiable", "All pre-treatment features S2.")
+    if code == "S3":
+        if expert_dag is None:
+            raise ValueError("Strategy S3 requires `expert_dag`.")
+        o_set = optimal_adjustment_set(expert_dag, x=dataset.treatment_col, y=dataset.outcome_col)
+        return AdjustmentResult(True, [v for v in o_set if v in avail], "identifiable", "Expert DAG O-set S3.")
+    if code == "S4":
+        if learned_cpdag is None:
+            raise ValueError("Strategy S4 requires `learned_cpdag`.")
+        res = cpdag_optimal_adjustment_set(learned_cpdag, x=dataset.treatment_col, y=dataset.outcome_col)
+        if not res.identifiable:
+            return res
+        return AdjustmentResult(
+            identifiable=True,
+            adjustment_set=[v for v in res.adjustment_set if v in avail],
+            status="identifiable",
+            reason=res.reason,
+            causal_nodes=res.causal_nodes,
+            forbidden_set=res.forbidden_set,
+        )
+    if code in ("S5", "S5_OAL"):
+        target_df = obs_df if obs_df is not None else dataset.df
+        cols = outcome_adaptive_lasso_selection(
+            target_df,
+            treatment_col=dataset.treatment_col,
+            outcome_col=dataset.outcome_col,
+            candidate_cols=dataset.all_pretreatment_features,
+            seed=seed,
+        )
+        return AdjustmentResult(True, cols, "identifiable", "S5 Outcome-Adaptive Lasso (Shortreed & Ertefaie, 2017).")
+    if code == "S5_HTE_FS":
+        target_df = obs_df if obs_df is not None else dataset.df
+        cols = hte_feature_selection(
+            target_df,
+            treatment_col=dataset.treatment_col,
+            outcome_col=dataset.outcome_col,
+            candidate_cols=dataset.all_pretreatment_features,
+            seed=seed,
+        )
+        return AdjustmentResult(True, cols, "identifiable", "S5 HTE-FS (Tran & Zheleva, 2022).")
+    if code == "S5_HAGGSTROM":
+        target_df = obs_df if obs_df is not None else dataset.df
+        cols = haggstrom_covariate_selection(
+            target_df,
+            treatment_col=dataset.treatment_col,
+            outcome_col=dataset.outcome_col,
+            candidate_cols=dataset.all_pretreatment_features,
+        )
+        return AdjustmentResult(True, cols, "identifiable", "S5 Haggstrom (2018) Markov Blanket Q-hat.")
+    if code == "S6":
+        return AdjustmentResult(True, list(dataset.biasing_covariates_B), "identifiable", "Oracle biasing set S6.")
+
+    raise ValueError(f"Unknown adjustment strategy code: {strategy_code}")
+
+
 def get_adjustment_set(
     strategy_code: str,
     dataset: ThreeTierDataset,
@@ -176,42 +256,13 @@ def get_adjustment_set(
     obs_df: Optional[pd.DataFrame] = None,
 ) -> List[str]:
     """Return the selected adjustment set for strategies S0 through S6."""
-    code = strategy_code.upper()
-    if code == "S0":
-        return []
-    if code == "S1":
-        return list(dataset.all_available_features)
-    if code == "S2":
-        return list(dataset.all_pretreatment_features)
-    if code == "S3":
-        if expert_dag is None:
-            raise ValueError("Strategy S3 requires `expert_dag`.")
-        o_set = optimal_adjustment_set(
-            expert_dag,
-            x=dataset.treatment_col,
-            y=dataset.outcome_col,
-        )
-        avail = set(dataset.all_available_features)
-        return [v for v in o_set if v in avail]
-    if code == "S4":
-        if learned_dag is None:
-            raise ValueError("Strategy S4 requires `learned_dag`.")
-        o_set = optimal_adjustment_set(
-            learned_dag,
-            x=dataset.treatment_col,
-            y=dataset.outcome_col,
-        )
-        avail = set(dataset.all_available_features)
-        return [v for v in o_set if v in avail]
-    if code == "S5":
-        target_df = obs_df if obs_df is not None else dataset.df
-        return outcome_adaptive_lasso_selection(
-            target_df,
-            treatment_col=dataset.treatment_col,
-            outcome_col=dataset.outcome_col,
-            candidate_cols=dataset.all_pretreatment_features,
-        )
-    if code == "S6":
-        return list(dataset.biasing_covariates_B)
-
-    raise ValueError(f"Unknown adjustment strategy code: {strategy_code}")
+    res = get_adjustment_result(
+        strategy_code=strategy_code,
+        dataset=dataset,
+        expert_dag=expert_dag,
+        learned_cpdag=learned_dag,
+        obs_df=obs_df,
+    )
+    if not res.identifiable:
+        raise ValueError(f"Strategy {strategy_code} effect is unidentifiable: {res.reason}")
+    return res.adjustment_set
