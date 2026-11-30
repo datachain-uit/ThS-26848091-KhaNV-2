@@ -238,7 +238,8 @@ def test_prepare_x5_three_tier_schema_and_anti_leakage():
     assert "target" not in ds.tier_pre_treatment
     assert "client_id" not in ds.tier_pre_treatment
     assert "recency_days" in ds.tier_pre_treatment
-    assert "monetary_total" in ds.biasing_covariates_B
+    assert "log_monetary_total" in ds.biasing_covariates_B
+    assert "monetary_total" not in ds.tier_pre_treatment
     assert "semi_synthetic_mediator" in ds.tier_post_treatment
 
     # Validate anti-leakage method

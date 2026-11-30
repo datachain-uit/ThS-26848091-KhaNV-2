@@ -50,7 +50,7 @@ datasets:
       tier3_treatment: ["treatment_flg"]
       tier4_post_treatment: []  # X5 gốc chỉ gồm giao dịch trước truyền thông (phục vụ H2, H3, H4)
       tier5_outcome: ["target"]
-    osrct_biasing_covariates: ["age", "recency_days", "tx_frequency", "monetary_total"]
+    osrct_biasing_covariates: ["recency_days", "tx_frequency", "log_monetary_total", "age"]
 
   lenta:
     role: "extension"
