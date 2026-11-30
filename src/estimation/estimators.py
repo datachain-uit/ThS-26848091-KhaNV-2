@@ -61,8 +61,16 @@ def estimate_ate_aipw(
     kf = KFold(n_splits=n_splits, shuffle=True, random_state=seed)
 
     for train_idx, val_idx in kf.split(X):
-        X_tr, t_tr, y_tr = X[train_idx], t[train_idx], y[train_idx]
-        X_va, t_va, y_va = X[val_idx], t[val_idx], y[val_idx]
+        X_tr_raw, t_tr, y_tr = X[train_idx], t[train_idx], y[train_idx]
+        X_va_raw, t_va, y_va = X[val_idx], t[val_idx], y[val_idx]
+
+        # Standardize covariates using training-fold statistics only (no leakage; improves
+        # LBFGS conditioning and ensures scale-invariant Ridge regularization).
+        tr_mean = np.mean(X_tr_raw, axis=0)
+        tr_std = np.std(X_tr_raw, axis=0)
+        tr_std = np.where(tr_std < 1e-8, 1.0, tr_std)
+        X_tr = (X_tr_raw - tr_mean) / tr_std
+        X_va = (X_va_raw - tr_mean) / tr_std
 
         # Propensity model e(X) = P(T=1 | X)
         prop_model = LogisticRegression(max_iter=1000, random_state=seed)
