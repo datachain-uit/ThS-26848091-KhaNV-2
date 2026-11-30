@@ -86,6 +86,11 @@ osrct:
       log_history: 1.0
       mens: 0.5
       womens: 0.5
+    x5_retailhero:
+      recency_days: -0.5
+      tx_frequency: 1.0
+      log_monetary_total: 0.5
+      age: 0.25
 
 # 3. Các Chiến lược Chọn tập điều chỉnh S0 - S6 (Mục 5.2d Review-2026-10-30)
 adjustment_strategies:
