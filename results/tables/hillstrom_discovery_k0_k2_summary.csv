@@ -1,0 +1,10 @@
+knowledge_level,algorithm,status,n_selected,visit_leaked,adj_set,reason
+K0,PC,identifiable,0,0,,No possibly directed path from X to Y (structural effect is 0).
+K0,GES,unidentifiable,0,0,,"CPDAG is not amenable for (treatment, conversion): undirected edge treatment - recency starts a possibly directed path to conversion."
+K0,BOSS,unidentifiable,0,0,,"CPDAG is not amenable for (treatment, conversion): undirected edge treatment - recency starts a possibly directed path to conversion."
+K1,PC,identifiable,4,0,channel_Web|newbie|womens|zip_code_Urban,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K1,GES,identifiable,6,0,channel_Phone|channel_Web|newbie|recency|zip_code_Surburban|zip_code_Urban,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K1,BOSS,identifiable,7,0,channel_Phone|channel_Web|mens|newbie|womens|zip_code_Surburban|zip_code_Urban,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K2,PC,identifiable,6,0,log_history|mens|newbie|recency|womens|zip_code_Urban,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K2,GES,identifiable,8,0,channel_Web|log_history|mens|newbie|recency|womens|zip_code_Surburban|zip_code_Urban,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K2,BOSS,identifiable,8,0,channel_Web|log_history|mens|newbie|recency|womens|zip_code_Surburban|zip_code_Urban,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
