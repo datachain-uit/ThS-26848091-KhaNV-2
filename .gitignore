@@ -21,9 +21,9 @@ data/processed/*
 data/osrct/*
 !data/osrct/.gitkeep
 
-# Results raw checkpoints
-results/raw/*
-!results/raw/.gitkeep
+# Results raw CSVs are tracked in results/raw/*.csv for reproducibility; ignore temporary non-CSV dumps
+results/raw/*.tmp
+results/raw/*.parquet
 
 # Jupyter Notebook checkpoints
 .ipynb_checkpoints
