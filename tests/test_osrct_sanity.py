@@ -91,6 +91,20 @@ def test_optimal_adjustment_set_100_random_dags():
     assert n_dags_checked >= 100
 
 
+def test_optimal_adjustment_set_matches_pcalg_optadjset():
+    """Cross-verify `optimal_adjustment_set` against R `pcalg::optAdjSet` across 150 random DAGs
+    (exact 100% set match required by advisor on 01/12/2026).
+    """
+    from scripts.verify_oset_pcalg import find_rscript_executable, verify_against_pcalg
+
+    assert find_rscript_executable() is not None, "Rscript.exe must be installed for pcalg::optAdjSet check"
+    df_res = verify_against_pcalg(num_dags=150, seed=2026, out_csv=None)
+    assert len(df_res) == 150
+    assert bool(df_res["exact_match"].all()), (
+        f"Mismatches vs pcalg::optAdjSet:\n{df_res[~df_res['exact_match']].head()}"
+    )
+
+
 def test_outcome_adaptive_lasso_frequency_50_runs():
     """Verify OAL (Shortreed & Ertefaie, 2017) across 50 simulated datasets (M10 / Section 5.5):
     Confounder C >= 95%, Precision P >= 70%, Pure Instrument I <= 10%.

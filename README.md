@@ -23,7 +23,8 @@ ThS-26848091-KhaNV-2/
 │   ├── raw/                                    # Per-iteration raw estimates (tracked CSVs with commit & config_md5)
 │   └── tables/                                 # Summary tables generated strictly from results/raw/
 ├── scripts/
-│   └── run_notebook_00.py                      # Batch CLI helper (writes to results/tables/ only)
+│   ├── run_notebook_00.py                      # Batch CLI helper (writes to results/tables/ only)
+│   └── verify_oset_pcalg.py                    # Cross-verifies O-set vs R pcalg::optAdjSet on 150 random DAGs
 ├── src/
 │   ├── data/
 │   │   ├── datasets.py                         # 3-tier partitioning, chunked X5 RFM aggregator, one-time log1p
@@ -41,7 +42,7 @@ ThS-26848091-KhaNV-2/
 │   └── utils/
 │       └── reproducibility.py                  # Global seed, YAML loader, MD5 checksums
 ├── tests/
-│   ├── test_osrct_sanity.py                    # O-set (120 DAGs), OAL (50 runs), OSRCT pool GT, X5, Morris, AUUC/Qini
+│   ├── test_osrct_sanity.py                    # O-set (120 DAGs + 150-DAG pcalg::optAdjSet), OAL (50 runs), Morris, AUUC
 │   └── test_week7_discovery_and_baselines.py   # CPDAG amenability, PC/GES/BOSS K0-K2, HTE-FS & Haggstrom frequency tests
 └── requirements.txt                            # UTF-8 pinned Python dependencies (includes nbconvert, ipykernel, pytest)
 ```
