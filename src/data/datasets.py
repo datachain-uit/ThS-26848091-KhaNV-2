@@ -96,7 +96,7 @@ def prepare_hillstrom_three_tier(
         if any(c.startswith(f"{cat}_") for cat in existing_cats)
     ]
     pre_treatment_cols = [c for c in base_pre if c in sub_encoded.columns] + dummy_pre
-    post_treatment_cols = ["visit"] if "visit" in sub_encoded.columns else []
+    post_treatment_cols = ["visit"] if ("visit" in sub_encoded.columns and outcome_col != "visit") else []
     biasing_B = [c for c in ["recency", history_col, "mens", "womens"] if c in sub_encoded.columns]
 
     return ThreeTierDataset(

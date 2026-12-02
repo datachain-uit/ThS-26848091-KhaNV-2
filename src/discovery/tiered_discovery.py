@@ -7,7 +7,7 @@ Implements temporal tier constraints (Background Knowledge) following:
 """
 
 from dataclasses import dataclass
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import networkx as nx
 import pandas as pd
 
@@ -54,6 +54,30 @@ def build_hillstrom_expert_dag(
     - Direct path T -> Y (`conversion`)
     """
     dag = nx.DiGraph()
+    for col in pre_treatment_cols:
+        dag.add_edge(col, treatment_col)
+        if mediator_col:
+            dag.add_edge(col, mediator_col)
+        dag.add_edge(col, outcome_col)
+
+    if mediator_col:
+        dag.add_edge(treatment_col, mediator_col)
+        dag.add_edge(mediator_col, outcome_col)
+    dag.add_edge(treatment_col, outcome_col)
+    return dag
+
+
+def build_x5_expert_dag(
+    pre_treatment_cols: List[str],
+    treatment_col: str = "treatment_flg",
+    mediator_col: Optional[str] = None,
+    outcome_col: str = "target",
+) -> nx.DiGraph:
+    """Step 1: Construct the Expert Causal DAG for X5 RetailHero."""
+    dag = nx.DiGraph()
+    dag.add_nodes_from(pre_treatment_cols + [treatment_col, outcome_col])
+    if mediator_col:
+        dag.add_node(mediator_col)
     for col in pre_treatment_cols:
         dag.add_edge(col, treatment_col)
         if mediator_col:

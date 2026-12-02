@@ -9,7 +9,7 @@ Implements Section 5.2b, 5.2e & 5.3 of Review-2026-11-07:
 from typing import Dict, List, Literal, Optional, Tuple
 import numpy as np
 import pandas as pd
-from scipy.stats import wilcoxon
+from scipy.stats import friedmanchisquare, studentized_range, wilcoxon
 
 from src.estimation.estimators import ATEResult, estimate_ate_aipw
 
@@ -195,3 +195,96 @@ def holm_bonferroni_correction(p_values: List[float]) -> List[float]:
         running_max = max(running_max, adj_p)
         adjusted[idx] = running_max
     return adjusted.tolist()
+
+
+def summarize_cate_splits(
+    raw_cate: pd.DataFrame,
+    group_cols: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """Aggregate holdout AUUC and Qini over K independent RCT pool/holdout splits."""
+    keys = list(group_cols) if group_cols is not None else ["dataset", "outcome", "estimator", "beta", "strategy"]
+    agg_dict = {
+        "auuc": ("auuc", "mean"),
+        "qini": ("qini", "mean"),
+    }
+    if "holdout_ate" in raw_cate.columns:
+        agg_dict["holdout_ate"] = ("holdout_ate", "mean")
+    per_split = (
+        raw_cate.groupby(keys + ["split"], observed=True)
+        .agg(**agg_dict)
+        .reset_index()
+    )
+    k_splits = per_split["split"].nunique()
+    summary_aggs = {
+        "mean_auuc": ("auuc", "mean"),
+        "se_auuc": ("auuc", lambda x: float(x.std(ddof=1) / np.sqrt(k_splits)) if k_splits > 1 else 0.0),
+        "mean_qini": ("qini", "mean"),
+        "se_qini": ("qini", lambda x: float(x.std(ddof=1) / np.sqrt(k_splits)) if k_splits > 1 else 0.0),
+    }
+    if "holdout_ate" in per_split.columns:
+        summary_aggs["mean_holdout_ate"] = ("holdout_ate", "mean")
+    out = per_split.groupby(keys, observed=True).agg(**summary_aggs)
+    out["n_splits"] = int(k_splits)
+    return out.reset_index()
+
+
+def compare_cate_strategies_split_level(
+    raw_cate: pd.DataFrame,
+    strategy_a: str,
+    strategy_b: str,
+    metric: Literal["qini", "auuc"] = "qini",
+) -> Tuple[float, float]:
+    """One-sided paired Wilcoxon test across K split means: H1: metric(strategy_a) > metric(strategy_b)."""
+    per = (
+        raw_cate[raw_cate["strategy"].isin([strategy_a, strategy_b])]
+        .groupby(["split", "strategy"], observed=True)[metric]
+        .mean()
+        .unstack("strategy")
+        .dropna(subset=[strategy_a, strategy_b])
+    )
+    diff = per[strategy_a] - per[strategy_b]
+    if len(diff) == 0 or np.allclose(diff.to_numpy(dtype=float), 0.0):
+        return 0.0, 1.0
+    stat = wilcoxon(diff, zero_method="wilcox", alternative="greater")
+    return float(diff.mean()), float(stat.pvalue)
+
+
+def compute_friedman_nemenyi_ranks(
+    block_metric_df: pd.DataFrame,
+    block_col: str,
+    strategy_col: str,
+    value_col: str,
+    higher_is_better: bool = False,
+) -> Tuple[pd.DataFrame, Dict[str, float]]:
+    """Compute average Friedman ranks (rank 1 = best) across blocks and Nemenyi CD at alpha=0.05."""
+    pivot = block_metric_df.pivot(index=block_col, columns=strategy_col, values=value_col).dropna(axis=0)
+    n_blocks, k_strats = pivot.shape
+    if n_blocks < 2 or k_strats < 2:
+        raise ValueError("Need at least 2 complete blocks and 2 strategies for Friedman test.")
+
+    ranks_df = pivot.rank(axis=1, ascending=not higher_is_better, method="average")
+    mean_ranks = ranks_df.mean(axis=0).sort_values(ascending=True)
+
+    f_stat, f_pval = friedmanchisquare(*[pivot[col].to_numpy(dtype=float) for col in pivot.columns])
+    q_alpha = float(studentized_range.isf(0.05, k_strats, np.inf) / np.sqrt(2.0))
+    cd_05 = float(q_alpha * np.sqrt(k_strats * (k_strats + 1) / (6.0 * n_blocks)))
+
+    out_ranks = pd.DataFrame(
+        {
+            "strategy": mean_ranks.index.tolist(),
+            "mean_rank": mean_ranks.to_numpy(dtype=float),
+            "n_blocks": int(n_blocks),
+            "friedman_stat": float(f_stat),
+            "friedman_p": float(f_pval),
+            "nemenyi_cd_05": cd_05,
+        }
+    )
+    info = {
+        "n_blocks": int(n_blocks),
+        "k_strategies": int(k_strats),
+        "friedman_stat": float(f_stat),
+        "friedman_p": float(f_pval),
+        "q_alpha_05": q_alpha,
+        "cd_alpha_05": cd_05,
+    }
+    return out_ranks, info

@@ -86,6 +86,57 @@ def build_hillstrom_tier_spec(
     raise ValueError(f"Unknown background knowledge level: {knowledge_level}. Expected K0, K1, or K2.")
 
 
+def build_x5_tier_spec(
+    pre_treatment_cols: List[str],
+    treatment_col: str = "treatment_flg",
+    mediator_col: Optional[str] = None,
+    outcome_col: str = "target",
+    knowledge_level: str = "K2",
+) -> TemporalTierSpec:
+    """Build TemporalTierSpec for X5 RetailHero under Background Knowledge level K0, K1, or K2."""
+    level = knowledge_level.upper()
+    tier_map: Dict[str, int] = {}
+    for col in pre_treatment_cols:
+        is_demo = col == "age" or col.startswith("gender_")
+        tier_map[col] = 0 if is_demo else 1
+    tier_map[treatment_col] = 2
+    if mediator_col:
+        tier_map[mediator_col] = 3
+    tier_map[outcome_col] = 4
+
+    all_nodes = list(tier_map.keys())
+    if level == "K0":
+        return TemporalTierSpec(
+            tier_map={n: 0 for n in all_nodes},
+            required_edges=[],
+            forbidden_edges=[],
+        )
+
+    if level == "K1":
+        partial_tiers: Dict[str, int] = {}
+        for col in pre_treatment_cols:
+            is_demo = col == "age" or col.startswith("gender_")
+            partial_tiers[col] = 0 if is_demo else 1
+        partial_tiers[treatment_col] = 1
+        if mediator_col:
+            partial_tiers[mediator_col] = 1
+        partial_tiers[outcome_col] = 2
+        return TemporalTierSpec(
+            tier_map=partial_tiers,
+            required_edges=[],
+            forbidden_edges=[],
+        )
+
+    if level == "K2":
+        return TemporalTierSpec(
+            tier_map=tier_map,
+            required_edges=[],
+            forbidden_edges=[],
+        )
+
+    raise ValueError(f"Unknown background knowledge level: {knowledge_level}. Expected K0, K1, or K2.")
+
+
 def is_directed_edge(g: nx.DiGraph, u: str, v: str) -> bool:
     """Return True iff `u -> v` is directed in PDAG/CPDAG `g`."""
     return g.has_edge(u, v) and not g.has_edge(v, u)
