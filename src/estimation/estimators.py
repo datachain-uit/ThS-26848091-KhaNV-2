@@ -268,13 +268,11 @@ def predict_cate_dr_learner(
     Z_obs = obs_df[z_cols].to_numpy(dtype=float)
     Z_hold = holdout_df[z_cols].to_numpy(dtype=float)
     min_leaf = max(50, len(obs_df) // 80)
-    n_trees = 80 if len(obs_df) > 30_000 else 100
     reg = RandomForestRegressor(
-        n_estimators=n_trees,
+        n_estimators=100,
         max_depth=4,
         min_samples_leaf=min_leaf,
         max_features=None,
-        max_samples=0.5,
         n_jobs=1,
         random_state=seed,
     )
@@ -318,23 +316,20 @@ def predict_cate_x_learner(
     Z_obs = obs_df[z_cols].to_numpy(dtype=float)
     Z_hold = holdout_df[z_cols].to_numpy(dtype=float)
     min_leaf = max(40, len(obs_df) // 120)
-    n_trees = 80 if len(obs_df) > 30_000 else 100
 
     tau1 = RandomForestRegressor(
-        n_estimators=n_trees,
+        n_estimators=100,
         max_depth=4,
         min_samples_leaf=min_leaf,
         max_features=None,
-        max_samples=0.5,
         n_jobs=1,
         random_state=seed,
     ).fit(Z_obs[mask1], d1)
     tau0 = RandomForestRegressor(
-        n_estimators=n_trees,
+        n_estimators=100,
         max_depth=4,
         min_samples_leaf=min_leaf,
         max_features=None,
-        max_samples=0.5,
         n_jobs=1,
         random_state=seed,
     ).fit(Z_obs[mask0], d0)
@@ -391,13 +386,11 @@ def predict_cate_causal_forest_dml(
     Z_obs = obs_df[z_cols].to_numpy(dtype=float)
     Z_hold = holdout_df[z_cols].to_numpy(dtype=float)
     min_leaf = max(50, len(obs_df) // 80)
-    n_trees = 80 if len(obs_df) > 30_000 else 100
     forest = RandomForestRegressor(
-        n_estimators=n_trees,
+        n_estimators=120,
         max_depth=4,
         min_samples_leaf=min_leaf,
         max_features=None,
-        max_samples=0.5,
         n_jobs=1,
         random_state=seed,
     )
