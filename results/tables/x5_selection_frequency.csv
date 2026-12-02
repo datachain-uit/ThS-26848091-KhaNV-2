@@ -1,0 +1,7 @@
+strategy,age,tx_frequency,regular_points_received,unique_stores_visited,recency_days,gender_M,gender_U,log_monetary_total,log_avg_basket_value
+S4_PC_K2,1.0,0.0,1.0,0.025,1.0,0.0,0.875,1.0,0.0
+S4_GES_K2,1.0,0.05,1.0,0.975,1.0,0.0,0.2,1.0,1.0
+S4_BOSS_K2,1.0,0.05,1.0,0.975,1.0,0.0,0.2,1.0,1.0
+S5_OAL,0.05,0.0,0.0,0.0,1.0,0.0,0.0,1.0,1.0
+S5_HTE_FS,1.0,0.65,0.825,0.425,1.0,0.0,0.0,1.0,1.0
+S5_HAGGSTROM,1.0,0.775,1.0,1.0,1.0,0.1,0.8,1.0,1.0

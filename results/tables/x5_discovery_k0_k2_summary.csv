@@ -1,0 +1,10 @@
+knowledge_level,algorithm,status,n_selected,adj_set,reason
+K0,PC,identifiable,0,,No possibly directed path from X to Y (structural effect is 0).
+K0,GES,identifiable,0,,No possibly directed path from X to Y (structural effect is 0).
+K0,BOSS,unidentifiable,0,,"CPDAG is not amenable for (treatment_flg, target): undirected edge treatment_flg - tx_frequency starts a possibly directed path to target."
+K1,PC,identifiable,3,age|gender_U|log_avg_basket_value,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K1,GES,identifiable,6,age|log_avg_basket_value|log_monetary_total|recency_days|regular_points_received|unique_stores_visited,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K1,BOSS,identifiable,6,age|log_avg_basket_value|log_monetary_total|recency_days|regular_points_received|unique_stores_visited,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K2,PC,identifiable,4,age|log_monetary_total|recency_days|regular_points_received,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K2,GES,identifiable,6,age|log_avg_basket_value|log_monetary_total|recency_days|regular_points_received|unique_stores_visited,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
+K2,BOSS,identifiable,6,age|log_avg_basket_value|log_monetary_total|recency_days|regular_points_received|unique_stores_visited,CPDAG is amenable and O-set satisfies generalized adjustment criterion.
