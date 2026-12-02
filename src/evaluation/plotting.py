@@ -220,3 +220,4 @@ def plot_critical_difference_diagram(
     ax.legend(loc="lower right", fontsize=8.5, frameon=True)
 
     _save_fig(fig, out_p)
+

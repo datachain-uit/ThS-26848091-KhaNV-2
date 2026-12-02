@@ -11,11 +11,11 @@ Implements Week 7 requirements from Review-2026-11-07 & Review-2026-11-12:
 """
 
 from itertools import combinations
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+import math
+from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 import networkx as nx
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
 
 from src.discovery.tiered_discovery import TemporalTierSpec
 
@@ -304,7 +304,7 @@ def fisher_z_p_value(
     r = float(np.clip(r, -1.0 + 1e-12, 1.0 - 1e-12))
     dof = max(n - len(cond_indices) - 3, 1)
     z = 0.5 * np.sqrt(dof) * np.log((1.0 + r) / (1.0 - r))
-    return float(2.0 * (1.0 - norm.cdf(abs(z))))
+    return float(math.erfc(abs(z) / math.sqrt(2.0)))
 
 
 def _standardize_df(df: pd.DataFrame, cols: List[str]) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -313,10 +313,9 @@ def _standardize_df(df: pd.DataFrame, cols: List[str]) -> Tuple[np.ndarray, np.n
     stds = np.std(X, axis=0)
     stds = np.where(stds < 1e-10, 1.0, stds)
     Z = (X - means) / stds
-    corr = np.corrcoef(Z, rowvar=False)
-    corr = np.nan_to_num(corr, nan=0.0)
+    cov = np.nan_to_num((Z.T @ Z) / len(Z), nan=0.0)
+    corr = cov.copy()
     np.fill_diagonal(corr, 1.0)
-    cov = (Z.T @ Z) / len(Z)
     return Z, corr, cov
 
 
@@ -558,6 +557,7 @@ def run_tiered_boss(
     p = len(cols)
     _, _, cov = _standardize_df(df, cols)
     rng = np.random.default_rng(seed)
+    pa_cache: Dict[Tuple[int, FrozenSet[int]], Tuple[List[int], float]] = {}
 
     def eval_order(order: List[int]) -> Tuple[float, Dict[int, List[int]]]:
         total = 0.0
@@ -568,7 +568,12 @@ def run_tiered_boss(
                 for u_idx in order[:pos]
                 if (cols[u_idx], cols[v_idx]) not in forbidden
             ]
-            pa, sc = _grow_shrink_parents(cov, n, v_idx, allowed, penalty_discount=penalty_discount)
+            cache_key = (v_idx, frozenset(allowed))
+            if cache_key in pa_cache:
+                pa, sc = pa_cache[cache_key]
+            else:
+                pa, sc = _grow_shrink_parents(cov, n, v_idx, allowed, penalty_discount=penalty_discount)
+                pa_cache[cache_key] = (pa, sc)
             pa_map[v_idx] = pa
             total += sc
         return total, pa_map
